@@ -210,11 +210,15 @@ async function checkToken({
                     continue;
                 }
 
+                // Fetch the first bytes rather than HEAD: googlevideo validates
+                // the PO token on actual media requests.
                 const result = await fetchImpl(validFormat?.url, {
-                    method: "HEAD",
+                    method: "GET",
+                    headers: { range: "bytes=0-1" },
                 });
+                await result.body?.cancel();
 
-                if (result.status !== 200) {
+                if (result.status !== 200 && result.status !== 206) {
                     console.log(
                         `[WARN] Got status ${result.status} for video ${video.id}, trying next video`,
                     );

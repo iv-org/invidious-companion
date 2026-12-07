@@ -228,6 +228,14 @@ async function setup(
     const integrityTokenBody = IntegrityTokenResponse.parse(
         await integrityTokenResponse.json(),
     );
+    // Diagnostic: integrity tokens of a certain length appear to always yield
+    // PO tokens that googlevideo rejects with 403. See
+    // https://github.com/Brainicism/bgutil-ytdlp-pot-provider/issues/285
+    console.log(
+        `[INFO] Generated integrity token (length ${
+            integrityTokenBody[0]?.length
+        }, ttl ${integrityTokenBody[1]}s)`,
+    );
 
     const integrityTokenBasedMinter = await BG.WebPoMinter.create({
         integrityToken: integrityTokenBody[0],

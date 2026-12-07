@@ -65,6 +65,13 @@ export const youtubePlayerParsing = async ({
 
         // Modify the original YouTube response to include deciphered URLs
         if (streamingData && videoData && videoData.streamingData) {
+            // googlevideo expects the content-bound PO token as `pot` on media
+            // URLs; without it requests can be answered with 403.
+            const contentPoToken = await tokenMinter(videoId);
+            const addPoToken = (url: string) =>
+                url.includes("pot=")
+                    ? url
+                    : `${url}&pot=${encodeURIComponent(contentPoToken)}`;
             const ecatcherServiceTracking = videoData.responseContext
                 ?.serviceTrackingParams.find((o: { service: string }) =>
                     o.service === "ECATCHER"
@@ -96,6 +103,7 @@ export const youtubePlayerParsing = async ({
                     } else {
                         format.url += "&alr=no";
                     }
+                    format.url = addPoToken(format.url);
                 }
                 for (
                     let index = 0;
@@ -117,6 +125,7 @@ export const youtubePlayerParsing = async ({
                     } else {
                         format.url += "&alr=no";
                     }
+                    format.url = addPoToken(format.url);
                 }
             }
         }
