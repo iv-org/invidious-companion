@@ -169,11 +169,14 @@ async function setup(
         origin: dom.window.origin,
     });
 
-    if (!Reflect.has(globalThis, "navigator")) {
-        Object.defineProperty(globalThis, "navigator", {
-            value: dom.window.navigator,
-        });
-    }
+    // Deno exposes its own native `navigator` global, so we must always override it
+    // with the JSDOM one; otherwise BotGuard sees a non-browser navigator and the
+    // generated PO token fails validation. `configurable: true` allows redefining it
+    // on subsequent token regenerations within the same worker.
+    Object.defineProperty(globalThis, "navigator", {
+        value: dom.window.navigator,
+        configurable: true,
+    });
 
     const challengeResponse = await innertubeClient.getAttestationChallenge(
         "ENGAGEMENT_TYPE_UNBOUND",
