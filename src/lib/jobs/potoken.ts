@@ -201,30 +201,108 @@ async function checkToken({
                     youtubePlayerResponseJson,
                 );
 
-                const validFormat = videoInfo.streaming_data
-                    ?.adaptive_formats[0];
-                if (!validFormat) {
-                    console.log(
-                        `[WARN] No valid format found for video ${video.id}, trying next video`,
-                    );
-                    continue;
-                }
+                // Verify access beyond YouTube's initial playback window.
+                // A successful request at byte zero does not establish
+                // that a PO token permits ordinary media playback.
+                const formats = videoInfo.streaming_data?.adaptive_formats ??
+                    [];
 
-                const result = await fetchImpl(validFormat?.url, {
-                    method: "HEAD",
+                const candidates = formats.flatMap((format) => {
+                    if (!format.url) return [];
+
+                    const url = new URL(format.url);
+                    const length = Number(url.searchParams.get("clen"));
+                    const mime = url.searchParams.get("mime") ?? "";
+
+                    if (!Number.isSafeInteger(length) || length < 2048) {
+                        return [];
+                    }
+
+                    return [{
+                        url,
+                        length,
+                        mime,
+                        itag: format.itag,
+                    }];
                 });
 
-                if (result.status !== 200) {
+                let allValid = true;
+
+                for (const mediaType of ["audio/", "video/"]) {
+                    const format = candidates.find((candidate) =>
+                        candidate.mime.startsWith(mediaType)
+                    );
+
+                    if (!format) {
+                        console.log(
+                            `[WARN] No known-length ${mediaType} format for ${video.id}`,
+                        );
+                        allValid = false;
+                        continue;
+                    }
+
+                    const start = Math.floor(format.length / 2);
+                    const end = start + 1023;
+                    const expectedRange =
+                        `bytes ${start}-${end}/${format.length}`;
+
+                    const result = await fetchImpl(format.url.toString(), {
+                        method: "GET",
+                        headers: {
+                            Range: `bytes=${start}-${end}`,
+                            "Accept-Encoding": "identity",
+                        },
+                    });
+
+                    if (!result) {
+                        console.log("[WARN] No media validation response");
+                        allValid = false;
+                        continue;
+                    }
+
+                    const contentRange = result.headers.get("content-range");
+
+                    let received = 0;
+
+                    if (
+                        result.status === 206 &&
+                        contentRange === expectedRange &&
+                        result.headers.get("content-length") === "1024"
+                    ) {
+                        received = (await result.arrayBuffer()).byteLength;
+                    } else {
+                        await result.body?.cancel();
+                    }
+
+                    const valid = received === 1024;
+
                     console.log(
-                        `[WARN] Got status ${result.status} for video ${video.id}, trying next video`,
+                        `[PO VALIDATION] video=${video.id}` +
+                            ` itag=${format.itag}` +
+                            ` client=${format.url.searchParams.get("c")}` +
+                            ` offset=${start}` +
+                            ` status=${result.status}` +
+                            ` received=${received}` +
+                            ` valid=${valid}`,
+                    );
+
+                    if (!valid) {
+                        allValid = false;
+                    }
+                }
+
+                if (!allValid) {
+                    console.log(
+                        `[WARN] Full playback validation failed for ${video.id}`,
                     );
                     continue;
-                } else {
-                    console.log(
-                        `[INFO] Successfully validated PO token with video: ${video.id}`,
-                    );
-                    return; // Success
                 }
+
+                console.log(
+                    `[INFO] Successfully validated PO token with video: ${video.id}`,
+                );
+
+                return;
             } catch (err) {
                 const videoId = ("id" in video && video.id)
                     ? video.id
@@ -243,7 +321,7 @@ async function checkToken({
         }
         // If we reach here, all attempts failed without throwing an exception
         throw new Error(
-            "Failed to validate PO token: all validation attempts returned non-200 status codes",
+            "Failed to validate PO token: all validation attempts returned unsuccessful status codes",
         );
     } catch (err) {
         console.log("Failed to validate PO token using search method", { err });
