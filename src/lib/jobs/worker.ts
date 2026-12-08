@@ -169,11 +169,16 @@ async function setup(
         origin: dom.window.origin,
     });
 
-    if (!Reflect.has(globalThis, "navigator")) {
-        Object.defineProperty(globalThis, "navigator", {
-            value: dom.window.navigator,
-        });
-    }
+    Object.defineProperty(globalThis, "navigator", {
+        value: dom.window.navigator,
+        configurable: true,
+    });
+
+    console.log("[PO RESEARCH] Navigator:", {
+        userAgent: navigator.userAgent,
+        platform: navigator.platform,
+        matchesDOM: navigator === dom.window.navigator,
+    });
 
     const challengeResponse = await innertubeClient.getAttestationChallenge(
         "ENGAGEMENT_TYPE_UNBOUND",
@@ -224,6 +229,12 @@ async function setup(
     );
     const integrityTokenBody = IntegrityTokenResponse.parse(
         await integrityTokenResponse.json(),
+    );
+
+    console.log("[PO RESEARCH] Challenge source: att/get");
+
+    console.log(
+        `[PO RESEARCH] Integrity token length: ${integrityTokenBody[0].length}`,
     );
 
     const integrityTokenBasedMinter = await BG.WebPoMinter.create({
