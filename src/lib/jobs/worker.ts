@@ -169,11 +169,11 @@ async function setup(
         origin: dom.window.origin,
     });
 
-    if (!Reflect.has(globalThis, "navigator")) {
-        Object.defineProperty(globalThis, "navigator", {
-            value: dom.window.navigator,
-        });
-    }
+    Object.defineProperty(globalThis, "navigator", {
+    value: dom.window.navigator,
+    configurable: true,
+    });
+
 
     const challengeResponse = await innertubeClient.getAttestationChallenge(
         "ENGAGEMENT_TYPE_UNBOUND",
