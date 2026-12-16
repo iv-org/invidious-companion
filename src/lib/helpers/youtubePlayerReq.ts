@@ -40,6 +40,62 @@ function callWatchEndpoint(
     );
 }
 
+// visionOS client (as yt-dlp 2026.12): returns plain googlevideo URLs that need neither
+// a PO token nor JS deciphering, and that stay valid past the initial playback window (seeking).
+async function visionosPlayerReq(
+    innertubeClient: Innertube,
+    videoId: string,
+): Promise<ApiResponse | null> {
+    try {
+        const visitorData =
+            innertubeClient.session.context.client.visitorData ?? "";
+        const res = await fetch(
+            "https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
+            {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "X-YouTube-Client-Name": "101",
+                    "X-YouTube-Client-Version": "1.02",
+                    "X-Goog-Visitor-Id": visitorData,
+                    "User-Agent":
+                        "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
+                    "Origin": "https://www.youtube.com",
+                },
+                body: JSON.stringify({
+                    context: {
+                        client: {
+                            clientName: "VISIONOS",
+                            clientVersion: "1.02",
+                            deviceMake: "Apple",
+                            deviceModel: "RealityDevice17,1",
+                            osName: "visionOS",
+                            osVersion: "26.5.23O471",
+                            hl: "en",
+                            visitorData,
+                        },
+                    },
+                    videoId,
+                    contentCheckOk: true,
+                    racyCheckOk: true,
+                }),
+                signal: AbortSignal.timeout(10000),
+            },
+        );
+        if (!res.ok) return null;
+        const data = await res.json();
+        if (
+            data?.playabilityStatus?.status !== "OK" ||
+            !data?.streamingData?.adaptiveFormats?.[0]?.url
+        ) return null;
+        data.__visionos = true;
+        return { success: true, status_code: 200, data } as ApiResponse;
+    } catch (err) {
+        console.log("[WARNING] visionOS player request failed", err);
+        return null;
+    }
+}
+
 export const youtubePlayerReq = async (
     innertubeClient: Innertube,
     videoId: string,
@@ -47,6 +103,12 @@ export const youtubePlayerReq = async (
     tokenMinter: TokenMinter,
 ): Promise<ApiResponse> => {
     const innertubeClientOauthEnabled = config.youtube_session.oauth_enabled;
+
+    if (!innertubeClientOauthEnabled) {
+        const vo = await visionosPlayerReq(innertubeClient, videoId);
+        if (vo) return vo;
+        console.log("[WARNING] visionOS client gave no URLs, using default clients");
+    }
 
     let innertubeClientUsed = "WEB";
     if (innertubeClientOauthEnabled) {

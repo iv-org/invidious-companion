@@ -64,7 +64,11 @@ export const youtubePlayerParsing = async ({
         const streamingData = video.streaming_data;
 
         // Modify the original YouTube response to include deciphered URLs
-        if (streamingData && videoData && videoData.streamingData) {
+        // visionOS URLs are used as-is (no decipher needed)
+        if (
+            streamingData && videoData && videoData.streamingData &&
+            !videoData.__visionos
+        ) {
             const ecatcherServiceTracking = videoData.responseContext
                 ?.serviceTrackingParams.find((o: { service: string }) =>
                     o.service === "ECATCHER"
