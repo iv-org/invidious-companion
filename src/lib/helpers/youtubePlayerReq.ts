@@ -62,11 +62,16 @@ function getVisionosFetch(config: Config) {
     return visionosFetch;
 }
 
+type VisionosPlayerData = {
+    streamingData: { adaptiveFormats: { __plain?: boolean }[] };
+    [key: string]: unknown;
+};
+
 async function visionosPlayerReq(
     innertubeClient: Innertube,
     videoId: string,
     config: Config,
-): Promise<unknown[] | null> {
+): Promise<VisionosPlayerData | null> {
     try {
         const visitorData =
             innertubeClient.session.context.client.visitorData ?? "";
@@ -113,7 +118,7 @@ async function visionosPlayerReq(
             !hasOnlyPlainUrls(adaptiveFormats)
         ) return null;
         for (const format of adaptiveFormats) format.__plain = true;
-        return adaptiveFormats;
+        return data;
     } catch (err) {
         console.log("[WARNING] visionOS player request failed", err);
         return null;
@@ -132,7 +137,7 @@ export const youtubePlayerReq = async (
 
     // visionOS returns adaptive formats only (no muxed ones like itag 18), so
     // it runs alongside the default request and replaces its adaptive formats.
-    const visionosFormats = !innertubeClientOauthEnabled && !skipVisionos
+    const visionosData = !innertubeClientOauthEnabled && !skipVisionos
         ? visionosPlayerReq(innertubeClient, videoId, config)
         : Promise.resolve(null);
 
@@ -141,7 +146,15 @@ export const youtubePlayerReq = async (
         innertubeClientUsed = "TV";
     }
 
-    const contentPoToken = await tokenMinter(videoId);
+    let contentPoToken = "";
+    try {
+        contentPoToken = await tokenMinter(videoId);
+    } catch (err) {
+        // No usable PO token (generation disabled or failing): visionOS does
+        // not need one, so continue without a token if it returned formats.
+        if (!(await visionosData)) throw err;
+        console.log("[WARNING] No PO token available, relying on visionOS");
+    }
 
     const youtubePlayerResponse = await callWatchEndpoint(
         videoId,
@@ -199,7 +212,18 @@ export const youtubePlayerReq = async (
         }
     }
 
-    const plainAdaptiveFormats = await visionosFormats;
+    const visionosResponse = await visionosData;
+    const plainAdaptiveFormats = visionosResponse?.streamingData
+        .adaptiveFormats;
+    if (visionosResponse && !youtubePlayerResponse.data.streamingData) {
+        // default clients gave nothing playable: serve visionOS alone
+        // (adaptive formats only)
+        return {
+            success: true,
+            status_code: 200,
+            data: visionosResponse,
+        } as unknown as ApiResponse;
+    }
     if (plainAdaptiveFormats && youtubePlayerResponse.data.streamingData) {
         youtubePlayerResponse.data.streamingData.adaptiveFormats =
             plainAdaptiveFormats;

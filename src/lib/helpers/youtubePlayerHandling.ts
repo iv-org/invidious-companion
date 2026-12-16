@@ -69,7 +69,7 @@ export const youtubePlayerParsing = async ({
         // Modify the original YouTube response to include deciphered URLs
         if (streamingData && videoData && videoData.streamingData) {
             const ecatcherServiceTracking = videoData.responseContext
-                ?.serviceTrackingParams.find((o: { service: string }) =>
+                ?.serviceTrackingParams?.find((o: { service: string }) =>
                     o.service === "ECATCHER"
                 );
             const clientNameUsed = ecatcherServiceTracking?.params?.find((
