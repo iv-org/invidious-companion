@@ -43,23 +43,35 @@ function callWatchEndpoint(
 
 // visionOS client (as yt-dlp 2026.12): returns plain googlevideo URLs that need neither
 // a PO token nor JS deciphering, and that stay valid past the initial playback window (seeking).
-// Every format must carry a plain URL: the visionOS response is used
-// without deciphering.
+// Every format must carry a plain URL: visionOS formats are used without
+// deciphering.
 function hasOnlyPlainUrls(formats: unknown): boolean {
     return Array.isArray(formats) && formats.length > 0 &&
         formats.every((f) => typeof f?.url === "string");
+}
+
+// One configured fetch client per config, kept across requests so proxy
+// connections are reused (as in main.ts).
+let visionosFetch: ReturnType<typeof getFetchClient> | undefined;
+let visionosFetchConfig: Config | undefined;
+function getVisionosFetch(config: Config) {
+    if (!visionosFetch || visionosFetchConfig !== config) {
+        visionosFetch = getFetchClient(config);
+        visionosFetchConfig = config;
+    }
+    return visionosFetch;
 }
 
 async function visionosPlayerReq(
     innertubeClient: Innertube,
     videoId: string,
     config: Config,
-): Promise<ApiResponse | null> {
+): Promise<unknown[] | null> {
     try {
         const visitorData =
             innertubeClient.session.context.client.visitorData ?? "";
         // configured client: honours networking.proxy / ipv6_block
-        const fetchClient = getFetchClient(config);
+        const fetchClient = getVisionosFetch(config);
         const res = await fetchClient(
             "https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
             {
@@ -95,15 +107,13 @@ async function visionosPlayerReq(
         );
         if (!res.ok) return null;
         const data = await res.json();
+        const adaptiveFormats = data?.streamingData?.adaptiveFormats;
         if (
             data?.playabilityStatus?.status !== "OK" ||
-            !hasOnlyPlainUrls(data?.streamingData?.adaptiveFormats) ||
-            !(data?.streamingData?.formats ?? []).every(
-                (f: { url?: unknown }) => typeof f?.url === "string",
-            )
+            !hasOnlyPlainUrls(adaptiveFormats)
         ) return null;
-        data.__visionos = true;
-        return { success: true, status_code: 200, data } as ApiResponse;
+        for (const format of adaptiveFormats) format.__plain = true;
+        return adaptiveFormats;
     } catch (err) {
         console.log("[WARNING] visionOS player request failed", err);
         return null;
@@ -120,15 +130,11 @@ export const youtubePlayerReq = async (
 ): Promise<ApiResponse> => {
     const innertubeClientOauthEnabled = config.youtube_session.oauth_enabled;
 
-    if (!innertubeClientOauthEnabled && !skipVisionos) {
-        const vo = await visionosPlayerReq(
-            innertubeClient,
-            videoId,
-            config,
-        );
-        if (vo) return vo;
-        console.log("[WARNING] visionOS client gave no URLs, using default clients");
-    }
+    // visionOS returns adaptive formats only (no muxed ones like itag 18), so
+    // it runs alongside the default request and replaces its adaptive formats.
+    const visionosFormats = !innertubeClientOauthEnabled && !skipVisionos
+        ? visionosPlayerReq(innertubeClient, videoId, config)
+        : Promise.resolve(null);
 
     let innertubeClientUsed = "WEB";
     if (innertubeClientOauthEnabled) {
@@ -191,6 +197,16 @@ export const youtubePlayerReq = async (
                 break;
             }
         }
+    }
+
+    const plainAdaptiveFormats = await visionosFormats;
+    if (plainAdaptiveFormats && youtubePlayerResponse.data.streamingData) {
+        youtubePlayerResponse.data.streamingData.adaptiveFormats =
+            plainAdaptiveFormats;
+    } else if (!innertubeClientOauthEnabled && !skipVisionos) {
+        console.log(
+            "[WARNING] visionOS client gave no URLs, using default clients",
+        );
     }
 
     return youtubePlayerResponse;
