@@ -3,6 +3,7 @@ import NavigationEndpoint from "youtubei.js/NavigationEndpoint";
 import type { TokenMinter } from "../jobs/potoken.ts";
 
 import type { Config } from "./config.ts";
+import { getFetchClient } from "./getFetchClient.ts";
 
 function callWatchEndpoint(
     videoId: string,
@@ -45,11 +46,14 @@ function callWatchEndpoint(
 async function visionosPlayerReq(
     innertubeClient: Innertube,
     videoId: string,
+    config: Config,
 ): Promise<ApiResponse | null> {
     try {
         const visitorData =
             innertubeClient.session.context.client.visitorData ?? "";
-        const res = await fetch(
+        // configured client: honours networking.proxy / ipv6_block
+        const fetchClient = getFetchClient(config);
+        const res = await fetchClient(
             "https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
             {
                 method: "POST",
@@ -105,7 +109,11 @@ export const youtubePlayerReq = async (
     const innertubeClientOauthEnabled = config.youtube_session.oauth_enabled;
 
     if (!innertubeClientOauthEnabled) {
-        const vo = await visionosPlayerReq(innertubeClient, videoId);
+        const vo = await visionosPlayerReq(
+            innertubeClient,
+            videoId,
+            config,
+        );
         if (vo) return vo;
         console.log("[WARNING] visionOS client gave no URLs, using default clients");
     }
