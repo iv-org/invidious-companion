@@ -26,6 +26,7 @@ export const youtubePlayerParsing = async ({
     tokenMinter,
     metrics,
     overrideCache = false,
+    skipVisionos = false,
 }: {
     innertubeClient: Innertube;
     videoId: string;
@@ -33,6 +34,7 @@ export const youtubePlayerParsing = async ({
     tokenMinter: TokenMinter;
     metrics: Metrics | undefined;
     overrideCache?: boolean;
+    skipVisionos?: boolean;
 }): Promise<object> => {
     const cacheEnabled = overrideCache ? false : config.cache.enabled;
     const kv = await getKv(config);
@@ -48,6 +50,7 @@ export const youtubePlayerParsing = async ({
             videoId,
             config,
             tokenMinter,
+            skipVisionos,
         );
         const videoData = youtubePlayerResponse.data;
 

@@ -194,6 +194,7 @@ async function checkToken({
                     tokenMinter: integrityTokenBasedMinter,
                     metrics,
                     overrideCache: true,
+                    skipVisionos: true,
                 });
 
                 const videoInfo = youtubeVideoInfo(

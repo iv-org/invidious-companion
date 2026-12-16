@@ -43,6 +43,13 @@ function callWatchEndpoint(
 
 // visionOS client (as yt-dlp 2026.12): returns plain googlevideo URLs that need neither
 // a PO token nor JS deciphering, and that stay valid past the initial playback window (seeking).
+// Every format must carry a plain URL: the visionOS response is used
+// without deciphering.
+function hasOnlyPlainUrls(formats: unknown): boolean {
+    return Array.isArray(formats) && formats.length > 0 &&
+        formats.every((f) => typeof f?.url === "string");
+}
+
 async function visionosPlayerReq(
     innertubeClient: Innertube,
     videoId: string,
@@ -90,7 +97,10 @@ async function visionosPlayerReq(
         const data = await res.json();
         if (
             data?.playabilityStatus?.status !== "OK" ||
-            !data?.streamingData?.adaptiveFormats?.[0]?.url
+            !hasOnlyPlainUrls(data?.streamingData?.adaptiveFormats) ||
+            !(data?.streamingData?.formats ?? []).every(
+                (f: { url?: unknown }) => typeof f?.url === "string",
+            )
         ) return null;
         data.__visionos = true;
         return { success: true, status_code: 200, data } as ApiResponse;
@@ -105,10 +115,12 @@ export const youtubePlayerReq = async (
     videoId: string,
     config: Config,
     tokenMinter: TokenMinter,
+    // PO token validation must exercise the token, so it skips visionOS
+    skipVisionos = false,
 ): Promise<ApiResponse> => {
     const innertubeClientOauthEnabled = config.youtube_session.oauth_enabled;
 
-    if (!innertubeClientOauthEnabled) {
+    if (!innertubeClientOauthEnabled && !skipVisionos) {
         const vo = await visionosPlayerReq(
             innertubeClient,
             videoId,
