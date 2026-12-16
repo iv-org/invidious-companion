@@ -26,6 +26,7 @@ export const youtubePlayerParsing = async ({
     tokenMinter,
     metrics,
     overrideCache = false,
+    skipVisionos = false,
 }: {
     innertubeClient: Innertube;
     videoId: string;
@@ -33,6 +34,7 @@ export const youtubePlayerParsing = async ({
     tokenMinter: TokenMinter;
     metrics: Metrics | undefined;
     overrideCache?: boolean;
+    skipVisionos?: boolean;
 }): Promise<object> => {
     const cacheEnabled = overrideCache ? false : config.cache.enabled;
     const kv = await getKv(config);
@@ -48,6 +50,7 @@ export const youtubePlayerParsing = async ({
             videoId,
             config,
             tokenMinter,
+            skipVisionos,
         );
         const videoData = youtubePlayerResponse.data;
 
@@ -66,7 +69,7 @@ export const youtubePlayerParsing = async ({
         // Modify the original YouTube response to include deciphered URLs
         if (streamingData && videoData && videoData.streamingData) {
             const ecatcherServiceTracking = videoData.responseContext
-                ?.serviceTrackingParams.find((o: { service: string }) =>
+                ?.serviceTrackingParams?.find((o: { service: string }) =>
                     o.service === "ECATCHER"
                 );
             const clientNameUsed = ecatcherServiceTracking?.params?.find((
@@ -104,6 +107,12 @@ export const youtubePlayerParsing = async ({
                 ) {
                     const format =
                         videoData.streamingData.adaptiveFormats[index];
+
+                    // visionOS URLs are used as-is (no decipher needed)
+                    if (format.__plain) {
+                        delete format.__plain;
+                        continue;
+                    }
 
                     format.url = await streamingData.adaptive_formats[index]
                         .decipher(
